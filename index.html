@@ -427,6 +427,24 @@
       max-width: 280px;
       line-height: 1.4;
     }
+    .social-row {
+      display: flex;
+      gap: 14px;
+      margin-top: 16px;
+    }
+    .social-btn {
+      width: 38px; height: 38px;
+      border-radius: 50%;
+      background: rgba(255,255,255,0.08);
+      border: 1.5px solid rgba(255,255,255,0.2);
+      color: rgba(255,255,255,0.75);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: transform 0.1s, border-color 0.15s;
+    }
+    .social-btn:active { transform: scale(0.92); }
+    .social-btn svg { width: 18px; height: 18px; }
 
     /* ── SVG background in final mode ── */
     #finalScreen.has-bg {
@@ -511,6 +529,18 @@
   <div class="final-song-list" id="finalSongList"></div>
   <button class="play-again-btn" id="playAgainBtn">Play Again</button>
   <div class="thanks-note">With thanks to The Beatles, who created the genes embedded in Monohrom's DNA.</div>
+
+  <div class="social-row">
+    <a class="social-btn" href="https://www.instagram.com/monohromns/" target="_blank" rel="noopener" aria-label="Instagram">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4.2"/><circle cx="17.2" cy="6.8" r="1.1" fill="currentColor" stroke="none"/></svg>
+    </a>
+    <a class="social-btn" href="https://www.youtube.com/@monohromns" target="_blank" rel="noopener" aria-label="YouTube">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2.5" y="5.5" width="19" height="13" rx="4"/><polygon points="10,9 15.5,12 10,15" fill="currentColor" stroke="none"/></svg>
+    </a>
+    <a class="social-btn" href="https://open.spotify.com/artist/0zRJk30uSqKgVr1B14IYj6" target="_blank" rel="noopener" aria-label="Spotify">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9.5"/><path d="M6.8 9.8c3.4-1 7.2-.7 10 1" stroke-linecap="round"/><path d="M7.3 12.8c2.8-.8 6-.5 8.4.9" stroke-linecap="round"/><path d="M7.8 15.6c2.3-.6 4.9-.4 6.9.8" stroke-linecap="round"/></svg>
+    </a>
+  </div>
 </div>
 
 <script>
