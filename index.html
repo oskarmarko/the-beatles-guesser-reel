@@ -1,0 +1,836 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>Beatles Reel</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: #000;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      font-family: 'Helvetica Neue', Arial, sans-serif;
+      color: #fff;
+    }
+
+    /* ── Webcam background ── */
+    #webcam {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transform: scaleX(-1); /* mirror selfie */
+      z-index: 0;
+    }
+
+    /* ── Dark overlay so UI is readable ── */
+    #overlay {
+      position: fixed;
+      inset: 0;
+      background: linear-gradient(
+        to bottom,
+        rgba(0,0,0,0.55) 0%,
+        rgba(0,0,0,0.20) 40%,
+        rgba(0,0,0,0.20) 60%,
+        rgba(0,0,0,0.70) 100%
+      );
+      z-index: 1;
+    }
+
+    /* ── Confetti canvas ── */
+    #confettiCanvas {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 100;
+    }
+
+    /* ── Main UI ── */
+    #ui {
+      position: relative;
+      z-index: 2;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+      padding: 48px 24px 56px;
+    }
+
+    /* Spacer pushes art + play button into lower half */
+    .mid-spacer { flex: 1; }
+
+    /* ── Top bar ── */
+    .top-bar {
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .top-title {
+      font-size: 1.5rem;
+      font-weight: 900;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: #e8c84a;
+      text-shadow: 0 2px 12px rgba(0,0,0,0.8);
+    }
+
+    .round-indicator {
+      display: flex;
+      gap: 6px;
+    }
+    .round-dot {
+      width: 10px; height: 10px;
+      border-radius: 50%;
+      background: rgba(255,255,255,0.3);
+      transition: background 0.3s;
+    }
+    .round-dot.done { background: #e8c84a; }
+    .round-dot.current { background: #fff; }
+
+    /* ── Album art ── */
+    .art-wrap {
+      position: relative;
+      width: 180px;
+      height: 180px;
+      border-radius: 16px;
+      overflow: hidden;
+      box-shadow: 0 8px 40px rgba(0,0,0,0.7);
+      flex-shrink: 0;
+    }
+    .art-placeholder {
+      position: absolute;
+      inset: 0;
+      background: rgba(255,255,255,0.08);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 3.5rem;
+    }
+    .art-img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      opacity: 0;
+      transition: opacity 0.4s;
+    }
+    .art-img.visible { opacity: 1; }
+    .art-blur-cover {
+      position: absolute;
+      inset: 0;
+      backdrop-filter: blur(28px);
+      -webkit-backdrop-filter: blur(28px);
+      background: rgba(0,0,0,0.3);
+      transition: opacity 0.4s;
+    }
+    .art-blur-cover.hidden { opacity: 0; pointer-events: none; }
+
+    /* ── Play button ── */
+    .play-btn {
+      width: 80px; height: 80px;
+      border-radius: 50%;
+      background: #e8c84a;
+      border: none;
+      cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 4px 24px rgba(232,200,74,0.5);
+      transition: transform 0.1s;
+      flex-shrink: 0;
+      margin-top: 24px;
+    }
+    .play-btn:active { transform: scale(0.93); }
+    .play-btn:disabled { opacity: 0.4; cursor: default; }
+    .play-btn svg { width: 36px; height: 36px; margin-left: 4px; }
+
+    /* ── Progress bar ── */
+    .progress-wrap {
+      width: 60%;
+      max-width: 220px;
+      height: 5px;
+      background: rgba(255,255,255,0.2);
+      border-radius: 3px;
+      overflow: hidden;
+      margin-top: 28px;
+    }
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: #e8c84a;
+      border-radius: 3px;
+    }
+
+    /* ── Status text ── */
+    .status {
+      font-size: 1rem;
+      color: rgba(255,255,255,0.85);
+      text-align: center;
+      text-shadow: 0 1px 6px rgba(0,0,0,0.8);
+      min-height: 1.4em;
+    }
+
+    /* ── Result badge ── */
+    .result-badge {
+      font-size: 1.6rem;
+      font-weight: 800;
+      text-align: center;
+      opacity: 0;
+      transform: scale(0.7);
+      transition: opacity 0.25s, transform 0.25s;
+      text-shadow: 0 2px 10px rgba(0,0,0,0.6);
+    }
+    .result-badge.show { opacity: 1; transform: scale(1); }
+    .result-badge.correct { color: #2ecc71; }
+    .result-badge.wrong   { color: #e87a4a; }
+
+    /* ── Answer reveal ── */
+    .answer {
+      text-align: center;
+      opacity: 0;
+      transform: translateY(10px);
+      transition: opacity 0.3s, transform 0.3s;
+    }
+    .answer.show { opacity: 1; transform: translateY(0); }
+    .song-name {
+      font-size: 1.4rem;
+      font-weight: 800;
+      color: #fff;
+      text-shadow: 0 2px 10px rgba(0,0,0,0.8);
+    }
+    .album-name {
+      font-size: 0.85rem;
+      color: rgba(255,255,255,0.6);
+      margin-top: 4px;
+    }
+
+    /* ── Bottom controls ── */
+    .bottom-area {
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .guess-row {
+      width: 320px;
+      max-width: 90%;
+      display: none;
+      gap: 8px;
+    }
+    .guess-row.visible { display: flex; }
+    .guess-input {
+      flex: 1;
+      background: rgba(255,255,255,0.15);
+      border: 1.5px solid rgba(255,255,255,0.3);
+      border-radius: 50px;
+      color: #fff;
+      font-size: 1rem;
+      padding: 12px 20px;
+      outline: none;
+      backdrop-filter: blur(8px);
+    }
+    .guess-input::placeholder { color: rgba(255,255,255,0.45); }
+    .guess-input:focus { border-color: rgba(232,200,74,0.7); }
+    .guess-submit {
+      width: 50px; height: 50px;
+      border-radius: 50%;
+      background: #e8c84a;
+      border: none;
+      color: #0d0d0d;
+      font-size: 1.3rem;
+      cursor: pointer;
+      font-weight: 900;
+      flex-shrink: 0;
+    }
+
+    .action-row {
+      display: flex;
+      gap: 12px;
+      width: 100%;
+      justify-content: center;
+    }
+
+    .mic-btn {
+      display: none;
+      width: 56px; height: 56px;
+      border-radius: 50%;
+      background: rgba(255,255,255,0.15);
+      border: 2px solid rgba(255,255,255,0.4);
+      backdrop-filter: blur(8px);
+      cursor: pointer;
+      align-items: center;
+      justify-content: center;
+      transition: background 0.2s, border-color 0.2s;
+    }
+    .mic-btn.visible { display: flex; }
+    .mic-btn.listening {
+      background: rgba(231,76,60,0.5);
+      border-color: #e74c3c;
+      animation: pulse 0.8s infinite;
+    }
+    @keyframes pulse {
+      0%,100% { box-shadow: 0 0 0 0 rgba(231,76,60,0.5); }
+      50% { box-shadow: 0 0 0 10px rgba(231,76,60,0); }
+    }
+    .mic-btn svg { width: 26px; height: 26px; }
+
+    .action-btn {
+      flex: 1;
+      max-width: 160px;
+      padding: 14px 20px;
+      border-radius: 50px;
+      border: none;
+      font-size: 0.95rem;
+      font-weight: 700;
+      cursor: pointer;
+      display: none;
+      text-align: center;
+      transition: transform 0.1s;
+    }
+    .action-btn:active { transform: scale(0.95); }
+    .action-btn.visible { display: block; }
+
+    .skip-btn {
+      background: rgba(255,255,255,0.12);
+      color: rgba(255,255,255,0.7);
+      border: 1.5px solid rgba(255,255,255,0.25);
+      backdrop-filter: blur(8px);
+    }
+    .next-btn {
+      background: #e8c84a;
+      color: #0d0d0d;
+    }
+    .reveal-btn {
+      background: rgba(255,255,255,0.15);
+      color: #fff;
+      border: 1.5px solid rgba(255,255,255,0.3);
+      backdrop-filter: blur(8px);
+    }
+
+    /* ── Score chip ── */
+    .score-chip {
+      display: none;
+      background: rgba(232,200,74,0.2);
+      border: 1.5px solid #e8c84a;
+      border-radius: 50px;
+      padding: 8px 22px;
+      font-size: 1.1rem;
+      font-weight: 800;
+      color: #e8c84a;
+      backdrop-filter: blur(8px);
+    }
+    .score-chip.visible { display: block; }
+
+    /* ── Webcam permission screen ── */
+    #camPrompt {
+      position: fixed;
+      inset: 0;
+      z-index: 200;
+      background: #0d0d0d;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 20px;
+      padding: 40px;
+      text-align: center;
+    }
+    #camPrompt h2 { font-size: 1.6rem; color: #e8c84a; }
+    #camPrompt p  { color: rgba(255,255,255,0.6); font-size: 0.95rem; line-height: 1.5; }
+    #camPrompt button {
+      padding: 16px 36px;
+      border-radius: 50px;
+      background: #e8c84a;
+      border: none;
+      font-size: 1.1rem;
+      font-weight: 800;
+      color: #0d0d0d;
+      cursor: pointer;
+    }
+
+    /* ── Final screen ── */
+    #finalScreen {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 16px;
+      padding: 60px 28px 80px;
+      background: rgba(0,0,0,0.78);
+      text-align: center;
+    }
+    #finalScreen.show { display: flex; }
+    .final-score-label { font-size: 1rem; color: rgba(255,255,255,0.6); letter-spacing: 0.1em; text-transform: uppercase; }
+    .final-score-big {
+      font-size: 5rem;
+      font-weight: 900;
+      color: #e8c84a;
+      line-height: 1;
+      text-shadow: 0 0 40px rgba(232,200,74,0.5);
+    }
+    .final-score-sub { font-size: 1rem; color: rgba(255,255,255,0.5); }
+    .fab-four-label {
+      font-size: 0.8rem;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: rgba(232,200,74,0.7);
+      margin-top: 8px;
+    }
+    .final-song-list {
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-width: 340px;
+    }
+    .final-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background: rgba(255,255,255,0.06);
+      border-radius: 10px;
+      padding: 10px 14px;
+    }
+    .final-row-icon { font-size: 1rem; font-weight: 800; flex-shrink: 0; }
+    .final-row-name { flex: 1; font-size: 0.9rem; text-align: left; }
+    .final-row-year { font-size: 0.8rem; color: rgba(255,255,255,0.4); flex-shrink: 0; }
+    .play-again-btn {
+      margin-top: 8px;
+      padding: 16px 40px;
+      border-radius: 50px;
+      background: #e8c84a;
+      border: none;
+      font-size: 1.1rem;
+      font-weight: 800;
+      color: #0d0d0d;
+      cursor: pointer;
+    }
+
+    /* ── SVG background in final mode ── */
+    #finalScreen.has-bg {
+      background: rgba(0,0,0,0.72);
+    }
+  </style>
+</head>
+<body>
+
+<video id="webcam" autoplay playsinline muted></video>
+<div id="overlay"></div>
+<canvas id="confettiCanvas"></canvas>
+
+<!-- Webcam permission prompt -->
+<div id="camPrompt">
+  <h2>🎥 Camera Access</h2>
+  <p>This reel mode shows your face in the background while you play.<br>Allow camera access to get started.</p>
+  <button id="allowCamBtn">Allow Camera & Play</button>
+</div>
+
+<!-- Main game UI -->
+<div id="ui" style="display:none">
+  <div class="top-bar">
+    <div class="top-title">The Beatles Guesser</div>
+    <div class="round-indicator" id="roundIndicator"></div>
+  </div>
+
+  <div class="mid-spacer"></div>
+
+  <div class="art-wrap">
+    <div class="art-placeholder" id="artPlaceholder">🎵</div>
+    <img class="art-img" id="artImg" />
+    <div class="art-blur-cover" id="blurCover"></div>
+  </div>
+
+  <button class="play-btn" id="playBtn">
+    <svg viewBox="0 0 24 24" fill="#0d0d0d"><polygon points="6,3 20,12 6,21"/></svg>
+  </button>
+
+  <div class="progress-wrap">
+    <div class="progress-fill" id="progressFill"></div>
+  </div>
+
+  <div class="result-badge" id="resultBadge"></div>
+  <div class="answer" id="answer">
+    <div class="song-name" id="songName"></div>
+    <div class="album-name" id="albumName"></div>
+  </div>
+
+  <div class="status" id="statusText">Press play to hear 1 second</div>
+
+  <div class="bottom-area">
+    <div class="score-chip" id="scoreChip"></div>
+
+    <div class="guess-row" id="guessRow">
+      <input class="guess-input" id="guessInput" type="text" placeholder="Type the song name…" autocomplete="off" />
+      <button class="guess-submit" id="guessSubmit">→</button>
+    </div>
+
+    <div class="action-row">
+      <button class="mic-btn" id="micBtn">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#f0f0f0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="9" y="2" width="6" height="12" rx="3"/>
+          <path d="M5 10a7 7 0 0 0 14 0"/>
+          <line x1="12" y1="19" x2="12" y2="22"/>
+          <line x1="8" y1="22" x2="16" y2="22"/>
+        </svg>
+      </button>
+      <button class="action-btn skip-btn" id="skipBtn">Skip</button>
+      <button class="action-btn reveal-btn" id="revealBtn">Reveal</button>
+      <button class="action-btn next-btn" id="nextBtn">Next →</button>
+    </div>
+  </div>
+</div>
+
+<!-- Final screen -->
+<div id="finalScreen">
+  <div class="fab-four-label">The Fab Four Have Scored You</div>
+  <div class="final-score-label">Final Score</div>
+  <div class="final-score-big" id="finalScoreBig"></div>
+  <div class="final-score-sub" id="finalScoreSub"></div>
+  <div class="final-song-list" id="finalSongList"></div>
+  <button class="play-again-btn" id="playAgainBtn">Play Again</button>
+</div>
+
+<script>
+  // ── DOM ───────────────────────────────────────────────────────────
+  const webcam        = document.getElementById('webcam');
+  const camPrompt     = document.getElementById('camPrompt');
+  const allowCamBtn   = document.getElementById('allowCamBtn');
+  const ui            = document.getElementById('ui');
+  const roundIndicator= document.getElementById('roundIndicator');
+  const artPlaceholder= document.getElementById('artPlaceholder');
+  const artImg        = document.getElementById('artImg');
+  const blurCover     = document.getElementById('blurCover');
+  const playBtn       = document.getElementById('playBtn');
+  const progressFill  = document.getElementById('progressFill');
+  const resultBadge   = document.getElementById('resultBadge');
+  const answer        = document.getElementById('answer');
+  const songName      = document.getElementById('songName');
+  const albumName     = document.getElementById('albumName');
+  const statusText    = document.getElementById('statusText');
+  const guessRow      = document.getElementById('guessRow');
+  const guessInput    = document.getElementById('guessInput');
+  const guessSubmit   = document.getElementById('guessSubmit');
+  const micBtn        = document.getElementById('micBtn');
+  const skipBtn       = document.getElementById('skipBtn');
+  const revealBtn     = document.getElementById('revealBtn');
+  const nextBtn       = document.getElementById('nextBtn');
+  const scoreChip     = document.getElementById('scoreChip');
+  const finalScreen   = document.getElementById('finalScreen');
+  const finalScoreBig = document.getElementById('finalScoreBig');
+  const finalScoreSub = document.getElementById('finalScoreSub');
+  const finalSongList = document.getElementById('finalSongList');
+  const playAgainBtn  = document.getElementById('playAgainBtn');
+  const confettiCanvas= document.getElementById('confettiCanvas');
+  const confettiCtx   = confettiCanvas.getContext('2d');
+
+  const MAX_ROUNDS = 5;
+  let songs = [], currentSong = null, audio = null;
+  let hasPlayed = false, isListening = false, lastTranscript = '';
+  let correct = 0, played = 0, playedSongs = [];
+
+  // ── Camera ────────────────────────────────────────────────────────
+  allowCamBtn.addEventListener('click', async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false });
+      webcam.srcObject = stream;
+      camPrompt.style.display = 'none';
+      ui.style.display = 'flex';
+      loadSongs();
+    } catch {
+      camPrompt.querySelector('p').textContent = 'Camera access denied. Please allow camera in your browser settings and reload.';
+    }
+  });
+
+  // ── Round indicator ───────────────────────────────────────────────
+  function updateRoundDots() {
+    roundIndicator.innerHTML = '';
+    for (let i = 0; i < MAX_ROUNDS; i++) {
+      const d = document.createElement('div');
+      d.className = 'round-dot' + (i < played ? ' done' : i === played ? ' current' : '');
+      roundIndicator.appendChild(d);
+    }
+  }
+
+  // ── Confetti ──────────────────────────────────────────────────────
+  const COLORS = ['#e8c84a','#2ecc71','#3498db','#e74c3c','#9b59b6','#f39c12','#1abc9c'];
+  let particles = [], confettiRaf = null;
+
+  function launchConfetti(big = false) {
+    confettiCanvas.width  = window.innerWidth;
+    confettiCanvas.height = window.innerHeight;
+    const count = big ? 250 : 130;
+    particles = Array.from({ length: count }, () => ({
+      x: Math.random() * confettiCanvas.width,
+      y: -10 - Math.random() * 60,
+      r: big ? 6 + Math.random() * 8 : 4 + Math.random() * 6,
+      d: 2 + Math.random() * 4,
+      color: COLORS[Math.floor(Math.random() * COLORS.length)],
+      tiltAngle: 0,
+      tiltSpeed: 0.08 + Math.random() * 0.15,
+      opacity: 1,
+    }));
+    if (confettiRaf) cancelAnimationFrame(confettiRaf);
+    let elapsed = 0;
+    function draw() {
+      confettiCtx.clearRect(0, 0, confettiCanvas.width, confettiCanvas.height);
+      elapsed++;
+      if (elapsed > 200) particles.forEach(p => { p.opacity = Math.max(0, p.opacity - 0.018); });
+      if (elapsed > 200 && particles.every(p => p.opacity <= 0)) return;
+      particles.forEach(p => {
+        p.y += p.d;
+        p.tiltAngle += p.tiltSpeed;
+        const tilt = Math.sin(p.tiltAngle) * 12;
+        if (p.y > confettiCanvas.height + 20) { p.y = -10; p.x = Math.random() * confettiCanvas.width; }
+        confettiCtx.save();
+        confettiCtx.globalAlpha = p.opacity;
+        confettiCtx.fillStyle = p.color;
+        confettiCtx.beginPath();
+        confettiCtx.ellipse(p.x + tilt, p.y, p.r, p.r * 0.4, p.tiltAngle, 0, Math.PI * 2);
+        confettiCtx.fill();
+        confettiCtx.restore();
+      });
+      confettiRaf = requestAnimationFrame(draw);
+    }
+    draw();
+  }
+
+  // ── Fuzzy match ───────────────────────────────────────────────────
+  const STOP = new Set(['the','a','an','of','for','and','or','in','on','at','to',
+                        'its','it','i','my','your','our','with','that','this','is',
+                        'be','by','do','so','no','oh','ah','if','as','up','me']);
+  function normalize(str) {
+    return str.toLowerCase()
+      .replace(/[''']s\b/g, '')
+      .replace(/[^a-z0-9\s]/g, '')
+      .split(/\s+/)
+      .filter(w => w && !STOP.has(w));
+  }
+  function isCorrect(guess, title) {
+    const gw = normalize(guess);
+    const cleanTitle = title.replace(/\s*\([^)]*\)/g, '').trim();
+    const tw = normalize(cleanTitle);
+    if (!gw.length) return false;
+    const tSet = new Set(tw);
+    return gw.filter(w => tSet.has(w)).length / gw.length >= 0.5;
+  }
+
+  // ── Speech recognition ────────────────────────────────────────────
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  let recognition = null;
+  if (SR) {
+    recognition = new SR();
+    recognition.lang = 'en-US';
+    recognition.interimResults = true;
+    recognition.continuous = false;
+    recognition.onstart = () => {
+      isListening = true;
+      micBtn.classList.add('listening');
+      statusText.textContent = '🎙 Listening…';
+      guessInput.value = '';
+      lastTranscript = '';
+    };
+    recognition.onresult = (e) => {
+      let interim = '', final = '';
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const t = e.results[i][0].transcript;
+        if (e.results[i].isFinal) final += t; else interim += t;
+      }
+      lastTranscript = final || interim;
+      guessInput.value = lastTranscript;
+    };
+    recognition.onend = () => {
+      isListening = false;
+      micBtn.classList.remove('listening');
+      if (!lastTranscript.trim()) statusText.textContent = 'Nothing heard — try again';
+      else submitGuess();
+    };
+    recognition.onerror = (e) => {
+      isListening = false;
+      micBtn.classList.remove('listening');
+      statusText.textContent = e.error === 'not-allowed' ? 'Mic blocked — allow access' : 'Mic error — try again';
+    };
+  }
+
+  // ── Song loading ──────────────────────────────────────────────────
+  async function loadSongs() {
+    try {
+      const res  = await fetch('https://itunes.apple.com/search?term=the+beatles&entity=song&limit=200&country=US');
+      const data = await res.json();
+      songs = data.results.filter(s => s.previewUrl && s.artworkUrl100 && s.artistName === 'The Beatles');
+      if (!songs.length) throw new Error();
+      updateRoundDots();
+      pickSong();
+    } catch {
+      statusText.textContent = 'Couldn\'t load songs — check connection';
+      playBtn.disabled = true;
+    }
+  }
+
+  // ── Pick song ─────────────────────────────────────────────────────
+  function pickSong() {
+    if (audio) { audio.pause(); audio = null; }
+    if (recognition && isListening) recognition.abort();
+
+    hasPlayed = false; isListening = false; lastTranscript = '';
+
+    progressFill.style.transition = 'none';
+    progressFill.style.width = '0%';
+
+    micBtn.classList.remove('visible','listening');
+    guessRow.classList.remove('visible');
+    guessInput.value = '';
+    skipBtn.classList.remove('visible');
+    revealBtn.classList.remove('visible');
+    nextBtn.classList.remove('visible');
+    resultBadge.classList.remove('show','correct','wrong');
+    resultBadge.textContent = '';
+    answer.classList.remove('show');
+    scoreChip.classList.remove('visible');
+    statusText.textContent = 'Press play to hear 1 second';
+    playBtn.disabled = false;
+    playBtn.style.display = '';
+    blurCover.classList.remove('hidden');
+
+    currentSong = songs[Math.floor(Math.random() * songs.length)];
+    artImg.src = currentSong.artworkUrl100.replace('100x100bb','600x600bb');
+    artImg.classList.add('visible');
+    artPlaceholder.style.display = 'none';
+    updateRoundDots();
+  }
+
+  // ── Play song ─────────────────────────────────────────────────────
+  function playSong() {
+    if (!currentSong || hasPlayed) return;
+    hasPlayed = true;
+    playBtn.disabled = true;
+    audio = new Audio(currentSong.previewUrl);
+
+    audio.addEventListener('canplaythrough', () => {
+      audio.currentTime = 0;
+      audio.play();
+      statusText.textContent = '🎵 Listen carefully…';
+
+      progressFill.style.transition = 'none';
+      progressFill.style.width = '0%';
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        progressFill.style.transition = 'width 1s linear';
+        progressFill.style.width = '100%';
+      }));
+
+      setTimeout(() => {
+        audio.pause();
+        statusText.textContent = 'Type or say the song name';
+        guessRow.classList.add('visible');
+        skipBtn.classList.add('visible');
+        guessInput.focus();
+        if (recognition) micBtn.classList.add('visible');
+        else revealBtn.classList.add('visible');
+      }, 1000);
+    }, { once: true });
+
+    audio.addEventListener('error', () => {
+      statusText.textContent = 'Preview failed — skip to next';
+      nextBtn.classList.add('visible');
+    }, { once: true });
+
+    audio.load();
+  }
+
+  function submitGuess() {
+    const typed = guessInput.value.trim();
+    if (!typed) return;
+    lastTranscript = typed;
+    revealSong();
+  }
+
+  function revealSong() {
+    statusText.textContent = '';
+    revealBtn.classList.remove('visible');
+    micBtn.classList.remove('visible');
+    guessRow.classList.remove('visible');
+    skipBtn.classList.remove('visible');
+    blurCover.classList.add('hidden');
+
+    songName.textContent = currentSong.trackName;
+    albumName.textContent = currentSong.collectionName + ' (' + (currentSong.releaseDate?.slice(0,4) ?? '') + ')';
+    answer.classList.add('show');
+    nextBtn.classList.add('visible');
+
+    played++;
+    updateRoundDots();
+
+    const guess = lastTranscript.trim();
+    let guessedRight = false;
+    if (guess) {
+      guessedRight = isCorrect(guess, currentSong.trackName);
+      resultBadge.classList.add('show', guessedRight ? 'correct' : 'wrong');
+      if (guessedRight) {
+        resultBadge.textContent = '✓ Correct!';
+        correct++;
+        launchConfetti(false);
+      } else {
+        resultBadge.textContent = '✗ Not quite…';
+      }
+    }
+    playedSongs.push({ song: currentSong, guessed: guessedRight });
+
+    playBtn.style.display = 'none';
+    scoreChip.textContent = `${correct} / ${played}`;
+    scoreChip.classList.add('visible');
+
+    if (played >= MAX_ROUNDS) nextBtn.textContent = 'See Score →';
+  }
+
+  function showFinalScreen() {
+    finalScoreBig.textContent = `${correct}/${MAX_ROUNDS}`;
+    const messages = ['','Not bad!','Keep practising!','Good ear!','Almost a Beatle!','Perfect — Fab Five!'];
+    finalScoreSub.textContent = messages[correct] ?? '';
+
+    finalSongList.innerHTML = '';
+    playedSongs.forEach(({ song, guessed }) => {
+      const row = document.createElement('div');
+      row.className = 'final-row';
+      row.innerHTML = `
+        <span class="final-row-icon" style="color:${guessed ? '#2ecc71' : '#e87a4a'}">${guessed ? '✓' : '✗'}</span>
+        <span class="final-row-name">${song.trackName}</span>
+        <span class="final-row-year">${song.releaseDate?.slice(0,4) ?? ''}</span>`;
+      finalSongList.appendChild(row);
+    });
+
+    finalScreen.classList.add('show');
+    launchConfetti(correct >= 4);
+  }
+
+  function resetGame() {
+    correct = 0; played = 0; playedSongs = [];
+    finalScreen.classList.remove('show');
+    confettiCtx.clearRect(0, 0, confettiCanvas.width, confettiCanvas.height);
+    if (confettiRaf) cancelAnimationFrame(confettiRaf);
+    pickSong();
+  }
+
+  // ── Events ────────────────────────────────────────────────────────
+  playBtn.addEventListener('click', playSong);
+  micBtn.addEventListener('click', () => { if (!isListening) recognition?.start(); });
+  guessSubmit.addEventListener('click', submitGuess);
+  guessInput.addEventListener('keydown', e => { if (e.key === 'Enter') submitGuess(); });
+  skipBtn.addEventListener('click', revealSong);
+  revealBtn.addEventListener('click', revealSong);
+  nextBtn.addEventListener('click', () => { played >= MAX_ROUNDS ? showFinalScreen() : pickSong(); });
+  playAgainBtn.addEventListener('click', resetGame);
+</script>
+</body>
+</html>
